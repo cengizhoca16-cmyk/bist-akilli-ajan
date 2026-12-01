@@ -1,9 +1,10 @@
 # ==========================================
 # PROJE ADI: BIST Hibrit Akıllı Ajan
-# DOSYA: main.py (Kesin Esnek Komut ve Sohbet Yöneticisi)
+# DOSYA: main.py (Hafızalı ve Sohbet Eden Akıllı Asistan)
 # ==========================================
 
 import os
+import json
 import time
 import requests
 from datetime import datetime
@@ -12,11 +13,12 @@ from src.teknik_ajan import TeknikAnalizAjani
 from src.xgboost_motor import XGBoostTahminMotoru
 from src.telegram_bot import TelegramBot
 
+PORTFOY_DOSYASI = "portfoy.json"
+
 class BistHibritAjanMaster:
     def __init__(self):
-        print("🤖 BIST Hibrit Akıllı Ajan Başlatılıyor...")
-        # Portföy listemiz (DMRGD başlangıç olarak kayıtlı)
-        self.portfoy = [{"hisse": "DMRGD", "maliyet": 7.09, "lot": 375, "tarih": "2026-12-01"}]
+        print("🤖 BIST Akıllı Asistan (Sohbet & Hafıza Modu) Başlatılıyor...")
+        self.portfoy = self.portfoy_yukle()
         self.veri_motoru = VeriCekici()
         self.teknik_motor = TeknikAnalizAjani()
         self.xgboost_motor = XGBoostTahminMotoru()
@@ -25,6 +27,25 @@ class BistHibritAjanMaster:
         self.CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "CHAT_ID_YOK")
         self.bot = TelegramBot(self.TOKEN, self.CHAT_ID)
         self.son_mesaj_id = 0
+
+    def portfoy_yukle(self):
+        """Hafıza dosyasından portföyü okur (Hafıza sorunu yaşanmaz)."""
+        if os.path.exists(PORTFOY_DOSYASI):
+            try:
+                with open(PORTFOY_DOSYASI, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except:
+                pass
+        # Varsayılan başlangıç
+        return [{"hisse": "DMRGD", "maliyet": 7.09, "lot": 375, "tarih": "2026-12-01"}]
+
+    def portfoy_kaydet(self):
+        """Yapılan değişiklikleri hafıza dosyasına kalıcı olarak yazar."""
+        try:
+            with open(PORTFOY_DOSYASI, "w", encoding="utf-8") as f:
+                json.dump(self.portfoy, f, ensure_ascii=False, indent=4)
+        except Exception as e:
+            print(f"Hafıza kayıt hatası: {e}")
 
     def komutlari_dinle_ve_islet(self):
         url = f"https://api.telegram.org/bot{self.TOKEN}/getUpdates?offset={self.son_mesaj_id + 1}&timeout=30"
@@ -49,11 +70,9 @@ class BistHibritAjanMaster:
 
                 print(f"Alınan Mesaj: {orijinal_metin}")
 
-                # 1. HİSSE EKLEME / ALIM (Esnek Algılama)
+                # 1. AKILLI ALIM / EKLEME SOHBETİ
                 if "ekle" in metin or "aldım" in metin or "aldim" in metin or metin.startswith("/ekle"):
                     parcalar = orijinal_metin.replace(",", ".").replace("/ekle", "").split()
-                    
-                    # Sayıları ve olası hisse kodunu ayıkla
                     sayilar = []
                     kelimeler = []
                     for p in parcalar:
@@ -65,22 +84,18 @@ class BistHibritAjanMaster:
 
                     if len(sayilar) >= 2 and kelimeler:
                         hisse = kelimeler[0]
-                        # Hangisi lot, hangisi fiyat akıllıca tahmin edelim
-                        if sayilar[0] > 100:  # İlk sayı büyükse muhtemelen lot miktarıdır
-                            lot = int(sayilar[0])
-                            fiyat = sayilar[1]
-                        else:  # İlk sayı küçükse muhtemelen fiyattır
-                            fiyat = sayilar[0]
-                            lot = int(sayilar[1]) if len(sayilar) > 1 else 1
-
+                        fiyat = sayilar[0] if sayilar[0] < 100 else sayilar[1]
+                        lot = int(sayilar[1] if sayilar[0] < 100 else sayilar[0])
+                        
                         self.portfoy.append({"hisse": hisse, "maliyet": fiyat, "lot": lot})
-                        cevap = (f"Harika bir işlem! 🤝 `{hisse}` hissesinden `{lot} lot`u `{fiyat} ₺` maliyetle portföyüne başarıyla ekledim üstadım. "
-                                 f"Şu an anlık olarak takip ediyorum.")
+                        self.portfoy_kaydet() # Hafızaya kaydet
+                        cevap = (f"Harika haber üstadım! 🤝 `{hisse}` hissesinden `{lot} lot`u `{fiyat} ₺` maliyetle portföyüme kaydettim. "
+                                 f"Artık bu hisseyi 7/24 takip ediyor olacağım, aklın arkasında kalmasın.")
                     else:
-                        cevap = "Üstadım ekleme yaparken şu formatı kullanman yeterli: `/ekle DMRGD 375 7.09` veya `DMRGD 375 lot 7.09`"
+                        cevap = "Üstadım ekleme yapmak istediğinde normal bir cümle kurabilirsin, örneğin: `DMRGD hissesinden 375 adet 7.09 maliyetle aldım` demen yeterli."
                     self.bot.mesaj_gonder(cevap)
 
-                # 2. HİSSE SATIŞI (Esnek Algılama)
+                # 2. AKILLI SATIŞ SOHBETİ
                 elif "sat" in metin:
                     parcalar = orijinal_metin.replace(",", ".").replace("/sat", "").split()
                     sayilar = [float(p.replace('₺', '')) for p in parcalar if p.replace('₺', '').replace('.', '', 1).isdigit()]
@@ -95,23 +110,25 @@ class BistHibritAjanMaster:
                                 kar_zarar_tl = (satis_fiyati - p["maliyet"]) * p["lot"]
                                 kar_zarar_yuzde = ((satis_fiyati - p["maliyet"]) / p["maliyet"]) * 100
                                 self.portfoy.remove(p)
-                                durum = "kârda" if kar_zarar_tl >= 0 else "zararda"
-                                cevap = (f"İşlem tamamdır üstadım! 💰 `{hisse}` satışını işledim. "
-                                         f"Bu işlemden %{kar_zarar_yuzde:.2f} ({kar_zarar_tl:+.2f} ₺) {durum} ayrıldın.")
+                                self.portfoy_kaydet() # Hafızayı güncelle
+                                
+                                durum = "kârla" if kar_zarar_tl >= 0 else "zararla"
+                                cevap = (f"İşlemi işledim üstadım! 💰 `{hisse}` hisseni başarıyla portföyden çıkardım. "
+                                         f"Bu hamleden %{kar_zarar_yuzde:.2f} ({kar_zarar_tl:+.2f} ₺) {durum} ayrıldın. Tebrikler, sıradaki fırsatlara odaklanalım.")
                                 bulundu = True
                                 break
                         if not bulundu:
-                            cevap = f"Baktım ama portföyünde `{hisse}` adında kayıtlı bir hisse bulamadım."
+                            cevap = f"Baktım ama portföyümde `{hisse}` adında kayıtlı bir hisse bulamadım üstadım."
                     else:
-                        cevap = "Satış için örnek format: `/sat DMRGD 8.50` veya `DMRGD sattım 8.50`"
+                        cevap = "Satış için hangi hisseyi kaçtan sattığını yazman yeterli üstadım. Örnek: `DMRGD sattım 8.50`"
                     self.bot.mesaj_gonder(cevap)
 
-                # 3. PORTFÖY GÖRÜNTÜLEME VE CANLI ANALİZ
-                elif "portföy" in metin or "portfoy" in metin or "durum" in metin or "ne durumda" in metin or metin == "/portfoy":
+                # 3. PORTFÖY VE ANLIK SOHBET / DURUM SORGULAMA
+                elif "portföy" in metin or "portfoy" in metin or "durum" in metin or "nasıl" in metin or "bilgi" in metin or metin == "/portfoy":
                     if not self.portfoy:
-                        self.bot.mesaj_gonder("Şu an portföyün boş görünüyor üstadım.")
+                        self.bot.mesaj_gonder("Şu an portföyümüz tamamen boş görünüyor üstadım, eklemek istediğin bir hisse var mı?")
                     else:
-                        self.bot.mesaj_gonder("Hemen portföyünü tarıyorum, piyasa verilerini ve yapay zeka sinyallerini derleyip getiriyorum...")
+                        self.bot.mesaj_gonder("Hemen portföyümüzü masaya yatırıyorum, piyasa verilerini ve yapay zeka sinyallerini çekip geliyorum...")
                         for p in self.portfoy:
                             hisse = p["hisse"]
                             df = self.veri_motoru.hisse_verisi_cek(hisse, periyot="6mo")
@@ -124,18 +141,23 @@ class BistHibritAjanMaster:
                                 getiri_tl = (son_fiyat - maliyet) * lot
                                 getiri_yuzde = ((son_fiyat - maliyet) / maliyet) * 100
 
-                                yorum = "Trend gayet olumlu, görünüm güçlü." if tahmin['sinyal'] == "AL" else "Piyasada bir miktar temkinli olmakta fayda var."
+                                if tahmin['sinyal'] == "AL":
+                                    yorum = "Grafik ve yapay zeka modelimiz oldukça güçlü duruyor, yön yukarı görünüyor."
+                                elif tahmin['sinyal'] == "SAT":
+                                    yorum = "Göstergelerde bir miktar yorulma var, dikkatli olmakta fayda var üstadım."
+                                else:
+                                    yorum = "Şimdilik yön arayışında, yatay ve temkinli seyrediyor."
 
-                                mesaj = (f"📊 **{hisse} Canlı Durum Raporu:**\n"
-                                         f"• Maliyet: {maliyet} ₺ | Adet: {lot} Lot\n"
-                                         f"• Güncel Fiyat: {son_fiyat:.2f} ₺\n"
-                                         f"• Anlık Getiri: %{getiri_yuzde:.2f} ({getiri_tl:+.2f} ₺)\n"
-                                         f"• XGBoost Sinyal: **{tahmin['sinyal']}** (Olasılık: %{tahmin['olasilik']})\n"
+                                mesaj = (f"📊 **{hisse} Piyasaya Bakış & Analizim:**\n"
+                                         f"• Maliyetin: {maliyet} ₺ | Adet: {lot} Lot\n"
+                                         f"• Anlık Fiyat: {son_fiyat:.2f} ₺\n"
+                                         f"• Anlık Durum: %{getiri_yuzde:.2f} ({getiri_tl:+.2f} ₺)\n"
+                                         f"• Yapay Zeka (XGBoost) Sinyali: **{tahmin['sinyal']}** (Olasılık: %{tahmin['olasilik']})\n"
                                          f"💡 *Yorumum:* {yorum}")
                                 self.bot.mesaj_gonder(mesaj)
 
                 elif "merhaba" in metin or "selam" in metin:
-                    self.bot.mesaj_gonder("Aleykümselam üstadım! Buradayım, portföyümüzü ve piyasaları koordine etmeye hazırım.")
+                    self.bot.mesaj_gonder("Aleykümselam üstadım! Buradayım, tüm verileri ve portföyümüzü hafızamda tutuyorum. Nasıl yardımcı olmamı istersin?")
 
         except Exception as e:
             print(f"Hata: {e}")
