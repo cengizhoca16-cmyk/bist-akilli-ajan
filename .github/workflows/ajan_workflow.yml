@@ -1,10 +1,14 @@
 name: BIST Akıllı Ajan Otomasyonu
 
 on:
-  workflow_dispatch:  # İstediğiniz zaman manuel çalıştırabilmeniz için
+  workflow_dispatch:
   schedule:
-    # Türkiye saati ile hafta içi her gün saat 10:00 - 18:00 arası her saat başı çalışır (UTC saatlerine göre ayarlanmıştır)
-    - cron: '0 7-15 * * 1-5'
+    # 1. Borsa Seans Saatleri (Hafta içi 10:00 - 18:00 arası her 30 dakikada bir)
+    - cron: '*/30 7-15 * * 1-5'
+    
+    # 2. Seans Dışı / Gece / Hafta Sonu Saatleri (Gece 01:00'e kadar her saat başı)
+    - cron: '0 16-22 * * *'
+    - cron: '0 7-22 * * 0,6'
 
 jobs:
   run-agent:
