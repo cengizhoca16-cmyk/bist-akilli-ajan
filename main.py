@@ -1,6 +1,6 @@
 # ==========================================
 # PROJE ADI: BIST Hibrit Akıllı Ajan
-# DOSYA: main.py (Tamamen Doğal Sohbet ve Muhakeme Modu)
+# DOSYA: main.py (Sürekli Dinleyen ve Sohbet Eden Ajan)
 # ==========================================
 
 import os
@@ -15,9 +15,9 @@ from src.telegram_bot import TelegramBot
 
 HAFIZA_DOSYASI = "hafiza.json"
 
-class BistDogalAsistan:
+class BistSurekliAjan:
     def __init__(self):
-        print("🤖 BIST Doğal Sohbet Asistanı Başlatılıyor...")
+        print("🤖 BIST Sürekli Dinleyen Asistan Başlatılıyor...")
         self.hafiza = self.hafiza_yukle()
         self.veri_motoru = VeriCekici()
         self.teknik_motor = TeknikAnalizAjani()
@@ -26,6 +26,7 @@ class BistDogalAsistan:
         self.TOKEN = os.getenv("TELEGRAM_TOKEN", "TOKEN_YOK")
         self.CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "CHAT_ID_YOK")
         self.bot = TelegramBot(self.TOKEN, self.CHAT_ID)
+        self.son_mesaj_id = 0
 
     def hafiza_yukle(self):
         if os.path.exists(HAFIZA_DOSYASI):
@@ -47,91 +48,96 @@ class BistDogalAsistan:
         except Exception as e:
             print(f"Hafıza kayıt hatası: {e}")
 
-    def calis(self):
-        url = f"https://api.telegram.org/bot{self.TOKEN}/getUpdates?limit=5"
+    def mesajlari_isle(self):
+        url = f"https://api.telegram.org/bot{self.TOKEN}/getUpdates?offset={self.son_mesaj_id + 1}&timeout=30"
         try:
-            response = requests.get(url, timeout=20)
+            response = requests.get(url, timeout=35)
             veri = response.json()
             if not veri.get("ok"):
                 return
 
-            sonuclar = veri.get("result", [])
-            if not sonuclar:
-                return
+            for sonuc in veri.get("result", []):
+                self.son_mesaj_id = sonuc["update_id"]
+                mesaj_objesi = sonuc.get("message", {})
+                orijinal_metin = mesaj_objesi.get("text", "").strip()
+                metin = orijinal_metin.lower()
+                gonderen_id = str(mesaj_objesi.get("from", {}).get("id", ""))
 
-            en_son = sonuclar[-1]
-            mesaj_objesi = en_son.get("message", {})
-            orijinal_metin = mesaj_objesi.get("text", "").strip()
-            metin = orijinal_metin.lower()
-            gonderen_id = str(mesaj_objesi.get("from", {}).get("id", ""))
+                if self.CHAT_ID != "CHAT_ID_YOK" and gonderen_id != str(self.CHAT_ID):
+                    continue
 
-            if self.CHAT_ID != "CHAT_ID_YOK" and gonderen_id != str(self.CHAT_ID):
-                return
+                if not metin:
+                    continue
 
-            print(f"İşlenen Mesaj: {orijinal_metin}")
+                print(f"Alınan Mesaj: {orijinal_metin}")
 
-            # 1. DOĞAL SOHBET VE HAL HATIR SORMA
-            if any(k kelime in metin for k in ["merhaba", "selam", "nasılsın", "ne haber", "oradasın"]):
-                self.bot.mesaj_gonder("Aleykümselam üstadım! Buradayım, tüm hafızamız ve XGBoost modellerimizle emrindeyim. Portföyümüzü konuşabilir ya da piyasalar hakkında dilediğini sorabilirsin.")
+                # 1. SELAMLAMA VE HAL-HATIR
+                if any(k in metin for k in ["merhaba", "selam", "oradasın", "ordamisin", "nasılsın"]):
+                    self.bot.mesaj_gonder("Aleykümselam üstadım! Buradayım ve aktif olarak dinliyorum. Portföyümüzü konuşabilir ya da tarama yapmamı isteyebilirsin.")
 
-            # 2. HİSSE EKLEME VEYA ALIM (Doğal Cümle Algılama)
-            elif "aldım" in metin or "aldim" in metin or "ekle" in metin or "maliyet" in metin:
-                parcalar = orijinal_metin.replace(",", ".").split()
-                sayilar = []
-                kelimeler = []
-                for p in parcalar:
-                    temiz_p = p.replace('₺', '').replace('lot', '').strip()
-                    if temiz_p.replace('.', '', 1).isdigit():
-                        sayilar.append(float(temiz_p))
-                    elif len(temiz_p) > 1 and not any(c in temiz_p.lower() for c in ["aldım", "aldim", "ekle", "lot", "maliyet"]):
-                        kelimeler.append(temiz_p.upper())
+                # 2. HİSSE EKLEME / ALIM
+                elif "aldım" in metin or "aldim" in metin or "ekle" in metin or "maliyet" in metin:
+                    parcalar = orijinal_metin.replace(",", ".").split()
+                    sayilar = []
+                    kelimeler = []
+                    for p in parcalar:
+                        temiz_p = p.replace('₺', '').replace('lot', '').strip()
+                        if temiz_p.replace('.', '', 1).isdigit():
+                            sayilar.append(float(temiz_p))
+                        elif len(temiz_p) > 1 and not any(c in temiz_p.lower() for c in ["aldım", "aldim", "ekle", "lot", "maliyet"]):
+                            kelimeler.append(temiz_p.upper())
 
-                if len(sayilar) >= 2 and kelimeler:
-                    hisse = kelimeler[0]
-                    fiyat = sayilar[0] if sayilar[0] < 100 else sayilar[1]
-                    lot = int(sayilar[1] if sayilar[0] < 100 else sayilar[0])
-                    
-                    self.hafiza["portfoy"].append({"hisse": hisse, "maliyet": fiyat, "lot": lot})
-                    self.hafiza_kaydet()
-                    self.bot.mesaj_gonder(f"Harika üstadım! 🤝 `{hisse}` hissesinden `{lot} lot`u `{fiyat} ₺` maliyetle portföy hafızama kaydettim. Artık sürekli gözüm üstünde olacak.")
+                    if len(sayilar) >= 2 and kelimeler:
+                        hisse = kelimeler[0]
+                        fiyat = sayilar[0] if sayilar[0] < 100 else sayilar[1]
+                        lot = int(sayilar[1] if sayilar[0] < 100 else sayilar[0])
+                        
+                        self.hafiza["portfoy"].append({"hisse": hisse, "maliyet": fiyat, "lot": lot})
+                        self.hafiza_kaydet()
+                        self.bot.mesaj_gonder(f"Harika üstadım! 🤝 `{hisse}` hissesinden `{lot} lot`u `{fiyat} ₺` maliyetle portföy hafızama ekledim.")
+                    else:
+                        self.bot.mesaj_gonder("Not ettim üstadım ancak formatı çıkaramadım. Örnek: 'THYAO 310 lot 50 liradan aldım' yazabilirsin.")
+
+                # 3. TARAMA VE PORTFÖY ANALİZİ
+                elif "tarama" in metin or "tara" in metin or "portföy" in metin or "portfoy" in metin or "durum" in metin or "analiz" in metin:
+                    portfoy_listesi = self.hafiza.get("portfoy", [])
+                    if not portfoy_listesi:
+                        self.bot.mesaj_gonder("Hafızamda şu an aktif kayıtlı bir portföy görünmüyor üstadım.")
+                    else:
+                        self.bot.mesaj_gonder("🔍 Tarama başlatıldı! Portföydeki hisseler inceleniyor, XGBoost sinyalleri hesaplanıyor...")
+                        for p in portfoy_listesi:
+                            hisse = p["hisse"]
+                            df = self.veri_motoru.hisse_verisi_cek(hisse, periyot="6mo")
+                            if not df.empty:
+                                df_teknik = self.teknik_motor.gostergeleri_hesapla(df)
+                                tahmin = self.xgboost_motor.model_egit_ve_tahmin_et(df_teknik)
+                                son_fiyat = float(df_teknik['Close'].iloc[-1])
+                                maliyet = p['maliyet']
+                                lot = p['lot']
+                                getiri_yuzde = ((son_fiyat - maliyet) / maliyet) * 100
+
+                                if tahmin['sinyal'] == "AL":
+                                    yorum = "Teknik görünüm ve XGBoost olasılığı güçlü, yön yukarı."
+                                elif tahmin['sinyal'] == "SAT":
+                                    yorum = "Piyasada yorulma sinyali var, dikkatli olunmalı."
+                                else:
+                                    yorum = "Yatay seyir izliyor, takipteyiz."
+
+                                rapor = (f"📈 **{hisse} Analiz Raporu:**\n"
+                                         f"• Maliyet: {maliyet} ₺ | Lot: {lot}\n"
+                                         f"• Güncel Fiyat: {son_fiyat:.2f} ₺ (Getiri: %{getiri_yuzde:.2f})\n"
+                                         f"• XGBoost Sinyal: **{tahmin['sinyal']}** (Olasılık: %{tahmin['olasilik']})\n"
+                                         f"💡 *Yorumum:* {yorum}")
+                                self.bot.mesaj_gonder(rapor)
                 else:
-                    self.bot.mesaj_gonder("Not ettim üstadım ancak lot ve fiyatı tam anlayamadım. Normal bir şekilde 'THYAO 310 lot 50 liradan aldım' gibi yazman yeterli.")
-
-            # 3. GENEL DURUM, TARAMA VE PORTFÖY SOHBETİ (Varsayılan Akıllı Yanıt)
-            else:
-                portfoy_listesi = self.hafiza.get("portfoy", [])
-                if not portfoy_listesi:
-                    self.bot.mesaj_gonder(f"Üstadım mesajını aldım: '{orijinal_metin}'. Ancak hafızamda kayıtlı aktif bir hisse yok. Bana hisse ekleyerek başlayabilirsin.")
-                else:
-                    self.bot.mesaj_gonder(f"Anladım üstadım, hemen portföyümüzü ve piyasayı masaya yatırıyorum...")
-                    for p in portfoy_listesi:
-                        hisse = p["hisse"]
-                        df = self.veri_motoru.hisse_verisi_cek(hisse, periyot="6mo")
-                        if not df.empty:
-                            df_teknik = self.teknik_motor.gostergeleri_hesapla(df)
-                            tahmin = self.xgboost_motor.model_egit_ve_tahmin_et(df_teknik)
-                            son_fiyat = float(df_teknik['Close'].iloc[-1])
-                            maliyet = p['maliyet']
-                            lot = p['lot']
-                            getiri_yuzde = ((son_fiyat - maliyet) / maliyet) * 100
-
-                            if tahmin['sinyal'] == "AL":
-                                yorum = "Piyasa ve teknik göstergeler oldukça güçlü duruyor, yönümüz yukarı."
-                            elif tahmin['sinyal'] == "SAT":
-                                yorum = "Bir miktar yorulma sinyali var, kar realizasyonu düşünülebilir."
-                            else:
-                                yorum = "Şimdilik yatay bir seyir izliyor, sabırla takip ediyoruz."
-
-                            rapor = (f"📊 **{hisse} Analiz & Muhakemem:**\n"
-                                     f"• Maliyetin: {maliyet} ₺ | Lot: {lot}\n"
-                                     f"• Güncel Fiyat: {son_fiyat:.2f} ₺ (Getiri: %{getiri_yuzde:.2f})\n"
-                                     f"• XGBoost Sinyal: **{tahmin['sinyal']}** (Olasılık: %{tahmin['olasilik']})\n"
-                                     f"💡 *Yorumum:* {yorum}")
-                            self.bot.mesaj_gonder(rapor)
+                    self.bot.mesaj_gonder(f"Mesajını aldım üstadım: '{orijinal_metin}'. Portföy durumunu veya tarama yapmak için 'tarama yap' yazabilirsin.")
 
         except Exception as e:
-            print(f"Çalışma Hatası: {e}")
+            print(f"Hata: {e}")
 
 if __name__ == "__main__":
-    asistan = BistDogalAsistan()
-    asistan.calis()
+    asistan = BistSurekliAjan()
+    # GitHub Actions çalışma süresince mesajları sürekli dinlemesi için döngü
+    for _ in range(12):
+        asistan.mesajlari_isle()
+        time.sleep(5)
