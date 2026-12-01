@@ -1,6 +1,6 @@
 # ==========================================
 # PROJE ADI: BIST Hibrit Akıllı Ajan
-# DOSYA: main.py (Tamamen Telegram Tabanlı Komut & Modül Yöneticisi)
+# DOSYA: main.py (Telegram Komut ve Modül Yöneticisi)
 # ==========================================
 
 import os
@@ -15,6 +15,7 @@ from src.telegram_bot import TelegramBot
 class BistHibritAjanMaster:
     def __init__(self):
         print("🤖 BIST Hibrit Akıllı Ajan (Telegram Tam Kontrol Modu) Başlatılıyor...")
+        # Portföyünüze ilk eklediğiniz DMRGD hissesi burada tanımlıdır:
         self.portfoy = [{"hisse": "DMRGD", "maliyet": 7.09, "lot": 375, "tarih": "2026-12-01"}]
         self.veri_motoru = VeriCekici()
         self.teknik_motor = TeknikAnalizAjani()
@@ -26,7 +27,7 @@ class BistHibritAjanMaster:
         self.son_mesaj_id = 0
 
     def komutlari_dinle_ve_islet(self):
-        """Telegram'dan gelen mesajları sürekli dinler ve komutları uygular."""
+        """Telegram'dan gelen mesajları dinler ve komutları uygular."""
         url = f"https://api.telegram.org/bot{self.TOKEN}/getUpdates?offset={self.son_mesaj_id + 1}&timeout=30"
         try:
             response = requests.get(url, timeout=35)
@@ -72,7 +73,7 @@ class BistHibritAjanMaster:
                         for p in self.portfoy:
                             if p["hisse"] == hisse:
                                 kar_zarar_tl = (satis_fiyati - p["maliyet"]) * p["lot"]
-                                kar_zarar_ yuzde = ((satis_fiyati - p["maliyet"]) / p["maliyet"]) * 100
+                                kar_zarar_yuzde = ((satis_fiyati - p["maliyet"]) / p["maliyet"]) * 100
                                 self.portfoy.remove(p)
                                 cevap = f"💰 **Satış Gerçekleşti:** `{hisse}`\n• Kâr/Zarar: `%{kar_zarar_yuzde:.2f}` (`{kar_zarar_tl:+.2f} ₺`)"
                                 bulundu = True
@@ -109,12 +110,11 @@ class BistHibritAjanMaster:
                                          f"• XGBoost Sinyal: **{tahmin['sinyal']}** (Olasılık: %{tahmin['olasilik']})")
                                 self.bot.mesaj_gonder(mesaj)
 
-                # 4. YENİ ÖZELLİK / BÖLÜM TALEBİ: /ozellik Hacim patlaması taraması ekle
+                # 4. YENİ ÖZELLİK / BÖLÜM TALEBİ: /ozellik
                 elif metin.startswith("/ozellik") or metin.startswith("/eklenti"):
                     talep = metin.replace("/ozellik", "").replace("/eklenti", "").strip()
                     cevap = (f"🛠️ **Modül Talebiniz Alındı:** `{talep}`\n"
-                             f"Bu özellik için gereken Python kodunu hazırlayıp onayınıza sunacağım. "
-                             f"İstediğiniz zaman bana detay vererek yeni bölümler ekletebilirsiniz.")
+                             f"Bu özellik için gereken Python kodunu hazırlayıp onayınıza sunacağım.")
                     self.bot.mesaj_gonder(cevap)
 
                 # 5. YARDIM MENÜSÜ: /yardim
@@ -133,9 +133,9 @@ class BistHibritAjanMaster:
 
 if __name__ == "__main__":
     ajan = BistHibritAjanMaster()
-    ajan.bot.mesaj_gonder("🤖 Ajan Telegram komut modunda aktif! Artık doğrudan buradan yönetebilirsiniz. Komutlar için `/yardim` yazabilirsiniz.")
+    ajan.bot.mesaj_gonder("🤖 Ajan Telegram komut modunda aktif! Komutlar için `/yardim` yazabilirsiniz.")
     
-    # Sürekli komut dinleme döngüsü (GitHub Actions her çalıştığında komutları kontrol eder)
-    for _ in range(10):
+    # Döngü ile gelen komutlar taranır
+    for _ in range(12):
         ajan.komutlari_dinle_ve_islet()
-        time.sleep(3)
+        time.sleep(5)
