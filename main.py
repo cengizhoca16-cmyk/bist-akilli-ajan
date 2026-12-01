@@ -1,6 +1,6 @@
 # ==========================================
 # PROJE ADI: BIST Hibrit Akıllı Ajan
-# DOSYA: main.py (Gerçek Çoklu Portföy Tarama Sürümü)
+# DOSYA: main.py (Kapsamlı BIST Piyasa Tarama ve Sohbet Modu)
 # ==========================================
 
 import os
@@ -15,9 +15,17 @@ from src.telegram_bot import TelegramBot
 
 HAFIZA_DOSYASI = "hafiza.json"
 
-class BistGenelTaramaAsistani:
+# BIST piyasasının en likit ve popüler tarama havuzu (Genişletilebilir)
+BIST_TARAMA_LISTESI = [
+    "THYAO", "GARAN", "AKBNK", "ISCTR", "EREGL", "KCHOL", "TUPRS", "SASA", 
+    "HEKTS", "BIMAS", "PGSUS", "FROTO", "TOASO", "KOZAL", "PETKM", "KRDMD", 
+    "ASELS", "TAVHL", "ARCLK", "ODAS", "ZOREN", "ENKAI", "YKBNK", "VAKBN", 
+    "HALKB", "SKBNK", "ALARK", "OYAKC", "SISE", "VESTL", "MAVI", "ENJSA"
+]
+
+class BistPiyasaTarayici:
     def __init__(self):
-        print("🤖 BIST Genel Tarama Asistanı Başlatılıyor...")
+        print("🤖 BIST Piyasa Tarayıcı ve Asistan Başlatılıyor...")
         self.hafiza = self.hafiza_yukle()
         self.veri_motoru = VeriCekici()
         self.teknik_motor = TeknikAnalizAjani()
@@ -36,11 +44,9 @@ class BistGenelTaramaAsistani:
             except:
                 pass
         return {
-            "portfoy": [
-                {"hisse": "DMRGD", "maliyet": 7.09, "lot": 375, "tarih": "2026-12-01"}
-            ],
+            "portfoy": [{"hisse": "DMRGD", "maliyet": 7.09, "lot": 375, "tarih": "2026-12-01"}],
             "gecmis_islemler": [],
-            "notlar": ["Portföy takip ediliyor."]
+            "notlar": ["Piyasa taraması aktif."]
         }
 
     def hafiza_kaydet(self):
@@ -73,56 +79,67 @@ class BistGenelTaramaAsistani:
 
                 print(f"Alınan Mesaj: {orijinal_metin}")
 
-                # 1. SELAMLAMA VEYA SÜRE
+                # 1. SELAMLAMA VEYA SOHBET
                 if any(k in metin for k in ["merhaba", "selam", "nasılsın", "oradasın"]):
-                    self.bot.mesaj_gonder("Aleykümselam üstadım! Portföyünü eksiksiz taramak için hazır durumdayım.")
+                    self.bot.mesaj_gonder("Aleykümselam üstadım! BIST piyasasını taramak ve fırsatları yakalamak için hazır bekliyorum.")
 
-                # 2. GENEL TARAMA / PORTFÖYÜN TAMAMINI LİSTELEME
-                elif "tarama" in metin or "portföy" in metin or "portfoy" in metin or "tara" in metin or "durum" in metin:
-                    portfoy_listesi = self.hafiza.get("portfoy", [])
-                    if not portfoy_listesi:
-                        self.bot.mesaj_gonder("Hafızamda kayıtlı aktif portföy bulunmuyor üstadım.")
-                    else:
-                        self.bot.mesaj_gonder(f"🔍 Portföydeki toplam {len(portfoy_listesi)} hisse için genel tarama başlatıldı...")
-                        
-                        for p in portfoy_listesi:
-                            hisse = p["hisse"]
-                            maliyet = p['maliyet']
-                            lot = p['lot']
-                            
-                            try:
-                                df = self.veri_motoru.hisse_verisi_cek(hisse, periyot="3mo")
-                                if df is not None and not df.empty:
-                                    son_fiyat = float(df['Close'].iloc[-1])
-                                    getiri_yuzde = ((son_fiyat - maliyet) / maliyet) * 100 if maliyet > 0 else 0
-                                    
-                                    sinyal = "BEKLE"
-                                    olasilik = 50.0
-                                    try:
-                                        df_teknik = self.teknik_motor.gostergeleri_hesapla(df)
-                                        tahmin = self.xgboost_motor.model_egit_ve_tahmin_et(df_teknik)
-                                        sinyal = tahmin.get('sinyal', 'BEKLE')
-                                        olasilik = tahmin.get('olasilik', 50.0)
-                                    except:
-                                        pass
+                # 2. GENEL PİYASA / BIST TARKAMASI
+                elif "tarama" in metin or "tara" in metin or "fırsat" in metin or "bist" in metin:
+                    self.bot.mesaj_gonder(f"🔍 BIST piyasa havuzundaki ({len(BIST_TARAMA_LISTESI)} hisse) tarama başlatıldı! XGBoost modelleri çalıştırılıyor, lütfen bekleyin...")
+                    
+                    bulunan_firsatlar = 0
+                    for hisse in BIST_TARAMA_LISTESI:
+                        try:
+                            df = self.veri_motoru.hisse_verisi_cek(hisse, periyot="3mo")
+                            if df is not None and not df.empty:
+                                df_teknik = self.teknik_motor.gostergeleri_hesapla(df)
+                                tahmin = self.xgboost_motor.model_egit_ve_tahmin_et(df_teknik)
+                                son_fiyat = float(df_teknik['Close'].iloc[-1])
+                                sinyal = tahmin.get('sinyal', 'BEKLE')
+                                olasilik = tahmin.get('olasilik', 50.0)
 
-                                    rapor = (f"📊 **{hisse} Genel Tarama Raporu:**\n"
-                                             f"• Maliyet: {maliyet} ₺ | Lot: {lot}\n"
+                                # Sadece güçlü AL verenleri veya tüm listeyi rapora dökebiliriz
+                                if sinyal == "AL" and olasilik >= 55.0:
+                                    bulunan_firsatlar += 1
+                                    rapor = (f"🚀 **Fırsat Yakalandı! ({hisse})**\n"
                                              f"• Güncel Fiyat: {son_fiyat:.2f} ₺\n"
-                                             f"• Getiri: %{getiri_yuzde:.2f}\n"
-                                             f"• XGBoost Sinyal: **{sinyal}** (Olasılık: %{olasilik})")
+                                             f"• XGBoost Sinyal: **{sinyal}** (Olasılık: %{olasilik})\n"
+                                             f"💡 *Yorum:* Yükseliş potansiyeli yüksek görünüyor.")
                                     self.bot.mesaj_gonder(rapor)
-                                    time.sleep(1) # Mesaj çakışmasını önlemek için minik bekleme
-                            except Exception as e:
-                                self.bot.mesaj_gonder(f"⚠️ {hisse} taranırken hata oluştu: {str(e)}")
+                                    time.sleep(0.5)
+                        except Exception as e:
+                            print(f"{hisse} taranırken hata: {e}")
+
+                    self.bot.mesaj_gonder(f"✅ Tarama tamamlandı üstadım! Toplam {bulunan_firsatlar} adet güçlü 'AL' sinyali veren hisse tespit edildi.")
+
+                # 3. TEKİL HİSSE ANALİZİ (Örn: THYAO analiz et)
+                elif any(h in metin for h in ["analiz", "incele"]) or any(h.lower() in metin for h in BIST_TARAMA_LISTESI):
+                    aranan = "THYAO"
+                    for h in BIST_TARAMA_LISTESI:
+                        if h.lower() in metin:
+                            aranan = h
+                            break
+
+                    self.bot.mesaj_gonder(f"🔍 `{aranan}` derinlemesine inceleniyor...")
+                    df = self.veri_motoru.hisse_verisi_cek(aranan, periyot="3mo")
+                    if df is not None and not df.empty:
+                        df_teknik = self.teknik_motor.gostergeleri_hesapla(df)
+                        tahmin = self.xgboost_motor.model_egit_ve_tahmin_et(df_teknik)
+                        son_fiyat = float(df_teknik['Close'].iloc[-1])
+                        
+                        rapor = (f"📈 **{aranan} Analiz Raporu:**\n"
+                                 f"• Güncel Fiyat: {son_fiyat:.2f} ₺\n"
+                                 f"• XGBoost Sinyal: **{tahmin.get('sinyal')}** (Olasılık: %{tahmin.get('olasilik')})\n"
+                                 f"💡 *Durum:* Teknik göstergeler hesaplandı üstadım.")
+                        self.bot.mesaj_gonder(rapor)
                 else:
-                    self.bot.mesaj_gonder(f"Mesajını aldım üstadım: '{orijinal_metin}'. Tüm portföyü taramak için 'genel tarama yap' yazabilirsin.")
+                    self.bot.mesaj_gonder(f"Mesajını aldım üstadım: '{orijinal_metin}'. BIST genel taraması başlatmak için 'tarama yap' yazabilirsin.")
 
         except Exception as e:
             print(f"Hata: {e}")
 
 if __name__ == "__main__":
-    asistan = BistGenelTaramaAsistani()
+    asistan = BistPiyasaTarayici()
     for _ in range(12):
         asistan.mesajlari_isle()
         time.sleep(5)
