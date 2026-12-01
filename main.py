@@ -1,6 +1,6 @@
 # ==========================================
 # PROJE ADI: BIST Hibrit Akıllı Ajan
-# DOSYA: main.py (XGBoost + Teknik Ajan Entegre)
+# DOSYA: main.py (Master Controller)
 # ==========================================
 
 import os
@@ -18,6 +18,7 @@ class BistHibritAjanMaster:
         self.teknik_motor = TeknikAnalizAjani()
         self.xgboost_motor = XGBoostTahminMotoru()
         
+        # GitHub Secrets üzerinden Telegram token ve chat ID alımı
         TOKEN = os.getenv("TELEGRAM_TOKEN", "TOKEN_YOK")
         CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "CHAT_ID_YOK")
         self.bot = TelegramBot(TOKEN, CHAT_ID)
@@ -55,6 +56,10 @@ class BistHibritAjanMaster:
         simdi = datetime.now().strftime("%H:%M")
         print(f"[{simdi}] Seans İçi XGBoost Kontrolü Yapılıyor...")
         
+        if not self.portfoy:
+            self.bot.mesaj_gonder("ℹ️ Portföyünüzde henüz takip edilen hisse bulunmuyor.")
+            return
+
         for p in self.portfoy:
             hisse = p["hisse"]
             df = self.veri_motoru.hisse_verisi_cek(hisse, periyot="6mo")
@@ -69,9 +74,10 @@ class BistHibritAjanMaster:
                 self.bot.mesaj_gonder(mesaj)
 
     def gunluk_rapor_olustur(self):
-        rapor = "📊 **BIST Günlük XGBoost & Teknik Ajan Raporu**\nSistem tüm modellerle aktif olarak çalışıyor."
+        rapor = "📊 **BIST Günlük XGBoost & Teknik Ajan Raporu**\nSistem tüm modellerle aktif ve çalışır durumda."
         self.bot.mesaj_gonder(rapor)
 
 if __name__ == "__main__":
     ajan = BistHibritAjanMaster()
-    print("Ajan XGBoost motoru ile tam kapasite çalışıyor.")
+    # Test aşamasında Telegram bağlantısını doğrulamak için günlük rapor tetiklenir:
+    ajan.gunluk_rapor_olustur()
