@@ -1,6 +1,6 @@
 # ==========================================
 # PROJE ADI: BIST Hibrit Akıllı Ajan
-# DOSYA: main.py (Kararlı ve Hatasız Sürüm)
+# DOSYA: main.py (Genişletilmiş Sohbet ve Durum Yönetimi)
 # ==========================================
 
 import os
@@ -15,9 +15,9 @@ from src.telegram_bot import TelegramBot
 
 HAFIZA_DOSYASI = "hafiza.json"
 
-class BistHatasizAjan:
+class BistEsnekAjan:
     def __init__(self):
-        print("🤖 BIST Hatasız Ajan Başlatılıyor...")
+        print("🤖 BIST Esnek Ajan Başlatılıyor...")
         self.hafiza = self.hafiza_yukle()
         self.veri_motoru = VeriCekici()
         self.teknik_motor = TeknikAnalizAjani()
@@ -59,7 +59,6 @@ class BistHatasizAjan:
             sonuclar = veri.get("result", [])
             if not sonuclar:
                 print("Yeni mesaj bulunamadı.")
-                self.bot.mesaj_gonder("🤖 Ajan aktif ve çalışıyor üstadım! Komut bekliyorum.")
                 return
 
             en_son = sonuclar[-1]
@@ -73,7 +72,18 @@ class BistHatasizAjan:
 
             print(f"İşlenen Mesaj: {orijinal_metin}")
 
-            if "portföy" in metin or "portfoy" in metin or "durum" in metin or "analiz" in metin:
+            # 1. AYARLAR VE DURUM SORULARI
+            if "ayar" in metin or "ayarlar" in metin or "durumun" in metin:
+                aktif_hisseler = ", ".join([p["hisse"] for p in self.hafiza["portfoy"]])
+                cevap = (f"⚙️ **Ajan Sistem Durumu & Ayarları:**\n"
+                         f"• Aktif Takip Edilen Hisseler: {aktif_hisseler}\n"
+                         f"• Yapay Zeka Motoru: XGBoost (Aktif)\n"
+                         f"• Teknik Göstergeler: RSI, MACD, EMA (Aktif)\n"
+                         f"• Hafıza Dosyası: {HAFIZA_DOSYASI} (Senkronize)")
+                self.bot.mesaj_gonder(cevap)
+
+            # 2. PORTFÖY VE ANALİZ SORULARI
+            elif "portföy" in metin or "portfoy" in metin or "durum" in metin or "analiz" in metin:
                 if not self.hafiza["portfoy"]:
                     self.bot.mesaj_gonder("Hafızamda aktif portföy bulunmuyor üstadım.")
                 else:
@@ -95,11 +105,11 @@ class BistHatasizAjan:
                                      f"• XGBoost Sinyal: **{tahmin['sinyal']}** (Olasılık: %{tahmin['olasilik']})")
                             self.bot.mesaj_gonder(rapor)
             else:
-                self.bot.mesaj_gonder(f"Mesajını aldım üstadım: '{orijinal_metin}'. Portföy durumunu görmek için 'portföy' yazabilirsin.")
+                self.bot.mesaj_gonder(f"Mesajını aldım üstadım: '{orijinal_metin}'. Portföy durumunu görmek için 'portföy' veya sistem durumunu görmek için 'ayarlar' yazabilirsin.")
 
         except Exception as e:
             print(f"Çalışma Hatası: {e}")
 
 if __name__ == "__main__":
-    ajan = BistHatasizAjan()
+    ajan = BistEsnekAjan()
     ajan.calis()
