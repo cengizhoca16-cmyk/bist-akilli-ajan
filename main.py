@@ -1,6 +1,6 @@
 # ==========================================
 # PROJE ADI: BIST Hibrit Akıllı Ajan
-# DOSYA: main.py (Sürekli Dinleyen ve Sohbet Eden Ajan)
+# DOSYA: main.py (Kesin Ayrıştırılmış Doğal Sohbet Modu)
 # ==========================================
 
 import os
@@ -15,9 +15,9 @@ from src.telegram_bot import TelegramBot
 
 HAFIZA_DOSYASI = "hafiza.json"
 
-class BistSurekliAjan:
+class BistNetAsistan:
     def __init__(self):
-        print("🤖 BIST Sürekli Dinleyen Asistan Başlatılıyor...")
+        print("🤖 BIST Net Asistan Başlatılıyor...")
         self.hafiza = self.hafiza_yukle()
         self.veri_motoru = VeriCekici()
         self.teknik_motor = TeknikAnalizAjani()
@@ -71,11 +71,14 @@ class BistSurekliAjan:
 
                 print(f"Alınan Mesaj: {orijinal_metin}")
 
-                # 1. SELAMLAMA VE HAL-HATIR
-                if any(k in metin for k in ["merhaba", "selam", "oradasın", "ordamisin", "nasılsın"]):
-                    self.bot.mesaj_gonder("Aleykümselam üstadım! Buradayım ve aktif olarak dinliyorum. Portföyümüzü konuşabilir ya da tarama yapmamı isteyebilirsin.")
+                # 1. SELAMLAMA / HAL-HATIR VE GENEL SORULAR (Öncelikli)
+                if any(k in metin for k in ["merhaba", "selam", "oradasın", "ordamisin", "nasılsın", "ne zaman"]):
+                    if "ne zaman" in metin:
+                        self.bot.mesaj_gonder("Üstadım sistemimiz anlık olarak çalışır; tarama komutu verdiğinizde saniyeler içinde sonuçları getiririm.")
+                    else:
+                        self.bot.mesaj_gonder("Aleykümselam üstadım! Buradayım. Portföy durumunu görmek için 'tarama yap' diyebilir veya hisse sorabilirsiniz.")
 
-                # 2. HİSSE EKLEME / ALIM
+                # 2. HİSSE EKLEME VEYA ALIM
                 elif "aldım" in metin or "aldim" in metin or "ekle" in metin or "maliyet" in metin:
                     parcalar = orijinal_metin.replace(",", ".").split()
                     sayilar = []
@@ -94,15 +97,15 @@ class BistSurekliAjan:
                         
                         self.hafiza["portfoy"].append({"hisse": hisse, "maliyet": fiyat, "lot": lot})
                         self.hafiza_kaydet()
-                        self.bot.mesaj_gonder(f"Harika üstadım! 🤝 `{hisse}` hissesinden `{lot} lot`u `{fiyat} ₺` maliyetle portföy hafızama ekledim.")
+                        self.bot.mesaj_gonder(f"Harika üstadım! 🤝 `{hisse}` hissesinden `{lot} lot`u `{fiyat} ₺` maliyetle hafızaya ekledim.")
                     else:
-                        self.bot.mesaj_gonder("Not ettim üstadım ancak formatı çıkaramadım. Örnek: 'THYAO 310 lot 50 liradan aldım' yazabilirsin.")
+                        self.bot.mesaj_gonder("Not ettim ancak formatı tam çözemedim. Örnek: 'THYAO 310 lot 50 liradan aldım' yazabilirsin.")
 
-                # 3. TARAMA VE PORTFÖY ANALİZİ
+                # 3. TARAMA VE ANALİZ (Yalnızca net olarak tarama veya analiz istendiğinde)
                 elif "tarama" in metin or "tara" in metin or "portföy" in metin or "portfoy" in metin or "durum" in metin or "analiz" in metin:
                     portfoy_listesi = self.hafiza.get("portfoy", [])
                     if not portfoy_listesi:
-                        self.bot.mesaj_gonder("Hafızamda şu an aktif kayıtlı bir portföy görünmüyor üstadım.")
+                        self.bot.mesaj_gonder("Hafızamda aktif kayıtlı bir portföy görünmüyor üstadım.")
                     else:
                         self.bot.mesaj_gonder("🔍 Tarama başlatıldı! Portföydeki hisseler inceleniyor, XGBoost sinyalleri hesaplanıyor...")
                         for p in portfoy_listesi:
@@ -130,14 +133,13 @@ class BistSurekliAjan:
                                          f"💡 *Yorumum:* {yorum}")
                                 self.bot.mesaj_gonder(rapor)
                 else:
-                    self.bot.mesaj_gonder(f"Mesajını aldım üstadım: '{orijinal_metin}'. Portföy durumunu veya tarama yapmak için 'tarama yap' yazabilirsin.")
+                    self.bot.mesaj_gonder(f"Mesajını aldım üstadım: '{orijinal_metin}'. Portföy analizi için 'tarama yap' yazabilirsin.")
 
         except Exception as e:
             print(f"Hata: {e}")
 
 if __name__ == "__main__":
-    asistan = BistSurekliAjan()
-    # GitHub Actions çalışma süresince mesajları sürekli dinlemesi için döngü
+    asistan = BistNetAsistan()
     for _ in range(12):
         asistan.mesajlari_isle()
         time.sleep(5)
