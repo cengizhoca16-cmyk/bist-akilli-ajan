@@ -1,0 +1,1 @@
+# bist-akilli-ajan
