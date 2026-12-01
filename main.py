@@ -1,6 +1,6 @@
 # ==========================================
 # PROJE ADI: BIST Hibrit Akıllı Ajan
-# DOSYA: main.py (Kilitlenme Karşıtı Garanti Sürüm)
+# DOSYA: main.py (Gerçek Çoklu Portföy Tarama Sürümü)
 # ==========================================
 
 import os
@@ -15,9 +15,9 @@ from src.telegram_bot import TelegramBot
 
 HAFIZA_DOSYASI = "hafiza.json"
 
-class BistGuvenliAsistan:
+class BistGenelTaramaAsistani:
     def __init__(self):
-        print("🤖 BIST Güvenli Asistan Başlatılıyor...")
+        print("🤖 BIST Genel Tarama Asistanı Başlatılıyor...")
         self.hafiza = self.hafiza_yukle()
         self.veri_motoru = VeriCekici()
         self.teknik_motor = TeknikAnalizAjani()
@@ -36,9 +36,11 @@ class BistGuvenliAsistan:
             except:
                 pass
         return {
-            "portfoy": [{"hisse": "DMRGD", "maliyet": 7.09, "lot": 375, "tarih": "2026-12-01"}],
+            "portfoy": [
+                {"hisse": "DMRGD", "maliyet": 7.09, "lot": 375, "tarih": "2026-12-01"}
+            ],
             "gecmis_islemler": [],
-            "notlar": ["DMRGD stratejik olarak takip ediliyor."]
+            "notlar": ["Portföy takip ediliyor."]
         }
 
     def hafiza_kaydet(self):
@@ -71,65 +73,56 @@ class BistGuvenliAsistan:
 
                 print(f"Alınan Mesaj: {orijinal_metin}")
 
-                # 1. SELAMLAMA VEYA SÜRE SORULARI
-                if "ne zaman" in metin or "süre" in metin or "ne kadar" in metin:
-                    self.bot.mesaj_gonder("Üstadım analizler normalde saniyeler sürer ancak buluttaki veri akışında gecikme olursa kilitlenmeyi önlemek için artık güvenli modda çalışıyorum.")
-                elif any(k in metin for k in ["merhaba", "selam", "nasılsın", "oradasın"]):
-                    self.bot.mesaj_gonder("Aleykümselam üstadım! Buradayım ve hazırım.")
+                # 1. SELAMLAMA VEYA SÜRE
+                if any(k in metin for k in ["merhaba", "selam", "nasılsın", "oradasın"]):
+                    self.bot.mesaj_gonder("Aleykümselam üstadım! Portföyünü eksiksiz taramak için hazır durumdayım.")
 
-                # 2. HİSSE ANALİZİ (Kilitlenmeye Karşı Korumalı)
-                elif any(h in metin for h in ["dmrgd", "thyao", "analiz", "tara", "portföy", "durum"]):
-                    aranan_hisse = "DMRGD"
-                    for h in ["dmrgd", "thyao", "garan", "asels", "eregl"]:
-                        if h in metin:
-                            aranan_hisse = h.upper()
-
-                    self.bot.mesaj_gonder(f"🔍 `{aranan_hisse}` analiz ediliyor...")
-                    
-                    try:
-                        # Veri çekme adımı
-                        df = self.veri_motoru.hisse_verisi_cek(aranan_hisse, periyot="3mo")
-                        if df is not None and not df.empty:
-                            son_fiyat = float(df['Close'].iloc[-1])
+                # 2. GENEL TARAMA / PORTFÖYÜN TAMAMINI LİSTELEME
+                elif "tarama" in metin or "portföy" in metin or "portfoy" in metin or "tara" in metin or "durum" in metin:
+                    portfoy_listesi = self.hafiza.get("portfoy", [])
+                    if not portfoy_listesi:
+                        self.bot.mesaj_gonder("Hafızamda kayıtlı aktif portföy bulunmuyor üstadım.")
+                    else:
+                        self.bot.mesaj_gonder(f"🔍 Portföydeki toplam {len(portfoy_listesi)} hisse için genel tarama başlatıldı...")
+                        
+                        for p in portfoy_listesi:
+                            hisse = p["hisse"]
+                            maliyet = p['maliyet']
+                            lot = p['lot']
                             
-                            # XGBoost modelini güvenli dene, hata alrsa teknik göstergelerle devam et
-                            sinyal = "BEKLE"
-                            olasilik = 50.0
                             try:
-                                df_teknik = self.teknik_motor.gostergeleri_hesapla(df)
-                                tahmin = self.xgboost_motor.model_egit_ve_tahmin_et(df_teknik)
-                                sinyal = tahmin.get('sinyal', 'BEKLE')
-                                olasilik = tahmin.get('olasilik', 50.0)
-                            except Exception as ml_err:
-                                print(f"ML Model uyarısı: {ml_err}")
+                                df = self.veri_motoru.hisse_verisi_cek(hisse, periyot="3mo")
+                                if df is not None and not df.empty:
+                                    son_fiyat = float(df['Close'].iloc[-1])
+                                    getiri_yuzde = ((son_fiyat - maliyet) / maliyet) * 100 if maliyet > 0 else 0
+                                    
+                                    sinyal = "BEKLE"
+                                    olasilik = 50.0
+                                    try:
+                                        df_teknik = self.teknik_motor.gostergeleri_hesapla(df)
+                                        tahmin = self.xgboost_motor.model_egit_ve_tahmin_et(df_teknik)
+                                        sinyal = tahmin.get('sinyal', 'BEKLE')
+                                        olasilik = tahmin.get('olasilik', 50.0)
+                                    except:
+                                        pass
 
-                            maliyet, lot = 0, 0
-                            for p in self.hafiza.get("portfoy", []):
-                                if p["hisse"] == aranan_hisse:
-                                    maliyet = p['maliyet']
-                                    lot = p['lot']
-                                    break
-
-                            bilgi = f"• Maliyet: {maliyet} ₺ | Lot: {lot}\n" if maliyet > 0 else "• Portföyde kayıtlı değil\n"
-                            
-                            rapor = (f"📈 **{aranan_hisse} Analiz Sonucu:**\n"
-                                     f"{bilgi}"
-                                     f"• Güncel Fiyat: {son_fiyat:.2f} ₺\n"
-                                     f"• Yapay Zeka Sinyali: **{sinyal}** (Olasılık: %{olasilik})\n"
-                                     f"💡 *Durum:* Analiz başarıyla tamamlandı üstadım!")
-                            self.bot.mesaj_gonder(rapor)
-                        else:
-                            self.bot.mesaj_gonder(f"⚠️ `{aranan_hisse}` için piyasa verisi alınamadı üstadım.")
-                    except Exception as err:
-                        self.bot.mesaj_gonder(f"⚠️ İşlem sırasında bir hata yakalandı: {str(err)}")
+                                    rapor = (f"📊 **{hisse} Genel Tarama Raporu:**\n"
+                                             f"• Maliyet: {maliyet} ₺ | Lot: {lot}\n"
+                                             f"• Güncel Fiyat: {son_fiyat:.2f} ₺\n"
+                                             f"• Getiri: %{getiri_yuzde:.2f}\n"
+                                             f"• XGBoost Sinyal: **{sinyal}** (Olasılık: %{olasilik})")
+                                    self.bot.mesaj_gonder(rapor)
+                                    time.sleep(1) # Mesaj çakışmasını önlemek için minik bekleme
+                            except Exception as e:
+                                self.bot.mesaj_gonder(f"⚠️ {hisse} taranırken hata oluştu: {str(e)}")
                 else:
-                    self.bot.mesaj_gonder(f"Mesajını aldım üstadım: '{orijinal_metin}'. Analiz için 'DMRGD analiz et' yazabilirsin.")
+                    self.bot.mesaj_gonder(f"Mesajını aldım üstadım: '{orijinal_metin}'. Tüm portföyü taramak için 'genel tarama yap' yazabilirsin.")
 
         except Exception as e:
             print(f"Hata: {e}")
 
 if __name__ == "__main__":
-    asistan = BistGuvenliAsistan()
+    asistan = BistGenelTaramaAsistani()
     for _ in range(12):
         asistan.mesajlari_isle()
         time.sleep(5)
